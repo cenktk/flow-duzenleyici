@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Craft Flow Link",
+  "version": "0.2.0",
+  "minimum_chrome_version": "120",
+  "description": "Connect the selected Google Flow project to Craft Flow on this Mac. Click again to disconnect.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApdIa+0t4unvO37scjiKJVXj7he7cK3+IzcsvwdlZLYC9W+2ls0GEmI/sce70I1Uv5vDY8vkSm4/SplJb3LgHTJq3fSisRvOCEGKLEw4Yr+LRchSTOSciQhzLv+W0S8VA6Um7GYuKQnmlYDOtE2Kk/13OXKU6j3vaseTvW+vAqeOG689ucGl8FFdkRgCQ4bqF3deDI5Y1HHdzngugsIt9O4GBec7ADzija2qPr2/Msg6LnD9cT5SXmC/CNChrjXqBvo+0OTs3n8C+xd3nyGw8eB04j4vhwXSzRbzRAsvNO/f7dX9Xt4ibR2NTVE5kLZJnIAOaiVMyvH8G3e6X7QdMqwIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_title": "Craft Flow · 连接此 Flow 项目 / Connect this project"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  }
+}

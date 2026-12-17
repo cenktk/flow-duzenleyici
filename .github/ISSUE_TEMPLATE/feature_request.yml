@@ -1,0 +1,32 @@
+name: Feature Request / 功能建议
+description: Suggest a new capability or a better workflow / 提出新功能或改进使用流程
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. Do not share private project links, account details or credentials.
+        中英文都可以。请勿公开项目链接、账号信息或密钥。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 想完成什么任务？
+      description: Tell us where the current workflow gets in your way. / 目前哪一步不方便？
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How should it work? / 希望怎样操作？
+      description: Describe what you would click and what should happen next. / 可以举例说明希望点哪里、看到什么结果。
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Affected platform or workflow / 涉及的平台或使用方式
+      placeholder: Windows, Flow credits, video import
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround or examples / 目前的替代做法或参考示例

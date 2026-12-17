@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <rect x="14" y="14" width="100" height="100" rx="24" fill="#141519"/>
+  <rect x="18" y="18" width="92" height="92" rx="20" stroke="#F4EFE6" stroke-opacity="0.16" stroke-width="2"/>
+  <!-- Bottom layer slab -->
+  <path d="M34 80L64 95L94 80L64 65L34 80Z" fill="#F4EFE6" fill-opacity="0.14" stroke="#F4EFE6" stroke-opacity="0.45" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Middle layer slab -->
+  <path d="M34 64L64 79L94 64L64 49L34 64Z" fill="#F4EFE6" fill-opacity="0.22" stroke="#F4EFE6" stroke-opacity="0.78" stroke-width="2.75" stroke-linejoin="round"/>
+  <!-- Top hero accent slab -->
+  <path d="M34 48L64 63L94 48L64 33L34 48Z" fill="#E04634" fill-opacity="0.92" stroke="#FF8A75" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Vector anchor handles -->
+  <circle cx="64" cy="33" r="3.5" fill="#F4EFE6"/>
+  <circle cx="94" cy="48" r="3.5" fill="#F4EFE6"/>
+  <circle cx="34" cy="48" r="3.5" fill="#F4EFE6"/>
+</svg>

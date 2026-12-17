@@ -1,0 +1,16 @@
+{
+  "name": "craft-flow",
+  "displayName": "Craft Flow",
+  "version": "0.5.3",
+  "description": "Craft Flow for Antigravity on Mac. Use your Google Flow credits to create images and videos. Check the cost, confirm once and bring originals into layers or a timeline. Requires regular Chrome and Accessibility access. No extension or API key needed for Flow. Experimental Flow Music uses separate music credits. Optional API tools are billed separately. Independent plugin.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Fini Yang",
+    "url": "https://finiyang.com"
+  },
+  "suggestedPrompts": [
+    "Open Craft Flow so I can use my Google Flow credits. Let me sign in and confirm the cost in the panel.",
+    "Open this image in Craft Flow to work with layers and animation",
+    "Open the Craft Flow timeline to edit my video clips"
+  ]
+}

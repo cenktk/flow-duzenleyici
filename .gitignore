@@ -1,0 +1,14 @@
+node_modules/
+.DS_Store
+*.log
+.env
+.env.*
+tmp/
+.tmp/
+out/
+google-session.json*
+google-client.json
+client_secret*.json
+
+# Built from native/windows for the Windows preview ZIP only.
+/dist/windows/

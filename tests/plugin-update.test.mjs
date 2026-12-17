@@ -1,0 +1,300 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {createHash} from "node:crypto";
+import {execFileSync,spawnSync} from "node:child_process";
+import {createUpdater,selectRelease,releaseBytes,unpackUpdate,verifiedDownload} from "../src/engines/plugin-update.mjs";
+
+const hash=b=>createHash("sha256").update(b).digest("hex");
+const zipAvailable=!spawnSync("zip",["-v"],{stdio:"ignore"}).error;
+const config=fs.readFileSync(new URL("../mcp_config.json",import.meta.url));
+const api="https://api.github.com/repos/ZSeven-W/craft-flow/releases?per_page=50";
+
+function release(channel="preview",version="0.10.0",zip=Buffer.from("package")) {
+  const win=channel==="win",stable=channel==="stable";
+  const tag_name="v"+version+(win?"-windows-preview":stable?"":"-preview");
+  const file="Craft-Flow-"+version+(win?"-Windows-x64-preview":stable?"-Mac":"-Mac-preview")+".zip";
+  const sums=Buffer.from(hash(zip)+"  "+file+"\n");
+  const data=new Map();
+  const asset=(name,bytes)=>{
+    const browser_download_url="https://github.com/ZSeven-W/craft-flow/releases/download/"+tag_name+"/"+name;
+    data.set(browser_download_url,bytes);
+    return {name,state:"uploaded",browser_download_url,size:bytes.length,digest:"sha256:"+hash(bytes)};
+  };
+  const row={tag_name,published_at:"2026-01-01",draft:false,prerelease:!stable,
+    assets:[asset(file,zip),asset("SHA256.txt",sums)]};
+  return {data,row};
+}
+
+function setup(t,{win=false,stable=false,zip,override={}}={}) {
+  const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"cf-test-")));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const root=path.join(home,".gemini/config/plugins/craft-flow"),dataDir=path.join(home,"data");
+  const manifest=path.join(root,"plugin.json");
+  fs.mkdirSync(root,{recursive:true});
+  fs.mkdirSync(dataDir);
+  const current="0.9.9";
+  const displayName=win?"Craft Flow (Windows Preview)":stable?"Craft Flow":"Craft Flow (Preview)";
+  const original=JSON.stringify({name:"craft-flow",version:current,displayName});
+  fs.writeFileSync(manifest,original);
+  fs.writeFileSync(path.join(root,"mcp_config.json"),config);
+  const {row,data}=release(win?"win":stable?"stable":"preview","0.10.0",zip);
+  const calls=[];
+  const get=async url=>{
+    calls.push(url);
+    if(url===api)return Buffer.from(JSON.stringify([row]));
+    assert.ok(data.has(url));
+    return data.get(url);
+  };
+  const options={home,root,dataDir,current,platform:win?"win32":"darwin",arch:"x64",get,...override};
+  const update=createUpdater(options);
+  const install=async args=>update({action:"install",id:(await update({action:"check"})).id,...args});
+  return {home,root,dataDir,manifest,original,update,install,calls,row,data,options};
+}
+
+test("releases sort numerically and never cross channels, platforms, drafts or origins",()=>{
+  const rows=[release("stable","1.0.0").row,release("preview","0.9.9").row,release().row,
+    {...release("preview","2.0.0").row,draft:true},release("win","0.12.1").row];
+  assert.equal(selectRelease(rows,"darwin","preview").version,"0.10.0");
+  assert.equal(selectRelease(rows,"darwin","stable").version,"1.0.0");
+  assert.equal(selectRelease(rows,"win32","preview").version,"0.12.1");
+  assert.throws(()=>selectRelease(rows,"win32","stable"));
+  for(const change of [{browser_download_url:"https://example.com/not-the-package.zip"},{state:"new"},{size:1e9},{digest:null}]){
+    const r=release().row;
+    Object.assign(r.assets[0],change);
+    assert.throws(()=>selectRelease([r],"darwin","preview"));
+  }
+});
+
+test("a partial download retries only the lost segment and verifies the final range",async()=>{
+  const b=Buffer.alloc(600000,42);
+  const ranges=[];
+  const out=await releaseBytes("https://github.com/test.zip",b.length,undefined,async (url,o)=>{
+    const range=o.headers.Range;
+    ranges.push(range);
+    if(ranges.length===2)throw new Error("interrupted");
+    const [start,end]=range.slice(6).split("-").map(Number);
+    return {status:206,headers:{"content-range":"bytes "+start+"-"+end+"/"+b.length},buffer:b.subarray(start,end+1)};
+  });
+  assert.ok(b.equals(out));
+  assert.deepEqual(ranges,["bytes=0-262143","bytes=262144-524287","bytes=262144-524287","bytes=524288-599999"]);
+  await assert.rejects(releaseBytes("https://github.com/test.zip",b.length,undefined,
+    async()=>({status:206,headers:{"content-range":"bytes 0-1/2"},buffer:b})),/checksum/);
+  assert.equal(await releaseBytes("https://github.com/test.zip",b.length,undefined,async()=>({status:200,buffer:b})),b);
+});
+
+test("auto only reads public metadata, deduplicates checks, expires approval and rejects caller URLs",async t=>{
+  let now=1;
+  const {calls,update,manifest,original}=setup(t,{override:{now:()=>now}});
+  const [a,b]=await Promise.all([update({action:"auto"}),update({action:"check"})]);
+  assert.equal(a.state,"available");
+  assert.equal(a.id,b.id);
+  assert.equal((await update({action:"auto"})).id,a.id);
+  assert.equal((await update({action:"install",id:a.id,url:"file:///tmp"})).reason,"request");
+  now=a.expires;
+  assert.equal((await update({action:"install",id:a.id})).reason,"expired");
+  assert.notEqual((await update({action:"auto"})).id,a.id);
+  assert.deepEqual(calls,[api]);
+  assert.equal(fs.readFileSync(manifest,"utf8"),original);
+});
+
+test("unrecognized locations, changed versions, pending tasks and active monitors block installation",async t=>{
+  const f=setup(t);
+  for(const args of [{root:f.home},{dataDir:f.root},{dataDir:path.join(f.root,"sub")}])
+    assert.equal((await createUpdater({...f.options,...args})({action:"check"})).reason,"location");
+  const offer=await f.update({action:"check"});
+  fs.writeFileSync(f.manifest,f.original.replace("0.9.9","0.9.8"));
+  assert.equal((await f.update({action:"install",id:offer.id})).reason,"changed");
+  fs.writeFileSync(f.manifest,f.original);
+  for(const name of ["flow-pending.json","flow-music-"+"a".repeat(64)+".json"]){
+    const file=path.join(f.dataDir,name);
+    fs.writeFileSync(file,JSON.stringify({expires:Date.now()+50000,createdAt:Date.now()}));
+    assert.equal((await f.install()).reason,"busy");
+    fs.unlinkSync(file);
+  }
+  assert.equal((await setup(t,{override:{inUse:()=>true}}).install()).reason,"busy");
+  assert.ok(f.calls.every(url=>url===api));
+});
+
+test("canonical SHA256.txt is fully pinned without a second download, multi-file releases verify all bytes",async()=>{
+  const {row,data}=release();
+  const check=()=>selectRelease([row],"darwin","preview");
+  const calls=[];
+  const get=async url=>{calls.push(url);return data.get(url);};
+  const first=check();
+  await verifiedDownload(first,get);
+  assert.deepEqual(calls,[first.zip.url]);
+  const sums=Buffer.concat([data.get(first.sums.url),Buffer.from("other file\n")]);
+  row.assets[1].size=sums.length;
+  row.assets[1].digest="sha256:"+hash(sums);
+  data.set(first.sums.url,sums);
+  await verifiedDownload(check(),get);
+  assert.deepEqual(calls.slice(1),[first.sums.url,first.zip.url]);
+  sums[sums.length-1]^=1;
+  await assert.rejects(verifiedDownload(check(),get),/checksum/);
+});
+
+test("no downgrade, no replay, and neither bad SHA256.txt nor a wrong local ZIP can install",async t=>{
+  const f=setup(t);
+  const old=release("preview","0.9.8");
+  Object.assign(f.row,old.row);
+  assert.equal((await f.update({action:"check"})).state,"current");
+  assert.equal((await f.install()).reason,"expired");
+  const g=setup(t);
+  g.row.assets[1].digest="sha256:"+"0".repeat(64);
+  const request={action:"install",id:(await g.update({action:"check"})).id};
+  assert.equal((await g.update(request)).reason,"checksum");
+  assert.equal((await g.update(request)).reason,"expired");
+  assert.equal((await g.install({archive:Buffer.from("changed").toString("base64")})).reason,"checksum");
+  assert.equal(g.calls.length,3);
+  assert.equal(fs.readFileSync(g.manifest,"utf8"),g.original);
+});
+
+function archive(t,win=false,extra={}){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"cf-sample-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const files={"plugin.json":JSON.stringify({name:"craft-flow",displayName:win?"Windows Preview":"Mac Preview",version:"0.10.0"}),
+    "mcp_config.json":config,"dist/server.cjs":"studio_bootstrap","dist/app.html":"Craft Flow"};
+  for(const file of ["00-START-HERE.txt","LICENSE","README.md","assets/logo.svg","dist/plaza/registry.json","dist/plaza/packs/sample/flow.json",
+    "dist/workflows/naked-eye-3d/run.py","dist/workflows/naked-eye-3d/flow.json","docs/FLOW_PACK_AUTHORING.md","skills/craft-flow/SKILL.md"])
+    files[file]="sample";
+  if(win){
+    const exe=Buffer.alloc(256);
+    exe.writeUInt16LE(0x5a4d);exe.writeUInt32LE(128,60);exe.writeUInt32LE(0x4550,128);exe.writeUInt16LE(0x8664,132);
+    Object.assign(files,{"dist/windows/flow-media.exe":exe,"dist/windows/flow-ui.exe":exe,"verify-windows.ps1":"sample","docs/WINDOWS_VERIFY.md":"sample"});
+  }
+  Object.assign(files,extra);
+  const names=[];
+  for(const [name,bytes] of Object.entries(files)){
+    const file=path.join(dir,"craft-flow",name);
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,bytes);
+    names.push("craft-flow/"+name);
+  }
+  return execFileSync("zip",["-q","-X","-",...names],{cwd:dir,env:{PATH:process.env.PATH,COPYFILE_DISABLE:"1"}});
+}
+
+test("unexpected ZIP files, mismatched versions and modified launch config never reach staging",{skip:!zipAvailable},async t=>{
+  for(const extra of [{"extra.txt":"x"},{"mcp_config.json":"{}"},{"plugin.json":"{}"}]){
+    await assert.rejects(unpackUpdate(archive(t,false,extra),"darwin","0.10.0","preview"));
+  }
+  await assert.rejects(unpackUpdate(archive(t,true),"darwin","0.10.0","preview"));
+});
+
+for(const win of [false,true])test((win?"Windows":"Mac")+" preserves local settings and original launcher across swap, rollback and ZIP fallback",{skip:!zipAvailable},async t=>{
+  const zip=archive(t,win);
+  let lock=true;
+  const f=setup(t,{win,zip,override:{rename:(src,dst)=>{
+    if(lock && path.basename(src)==="next")throw new Error("busy");
+    fs.renameSync(src,dst);
+  }}});
+  const key=path.join(f.dataDir,"config.json");
+  fs.writeFileSync(key,"saved");
+  const local=JSON.parse(config);
+  local.mcpServers.studio.command=path.resolve("tools/node");
+  fs.writeFileSync(path.join(f.root,"mcp_config.json"),JSON.stringify(local));
+  assert.equal((await f.install()).reason,"disk");
+  assert.equal(fs.readFileSync(f.manifest,"utf8"),f.original);
+  lock=false;
+  const result=await f.install(win?{archive:zip.toString("base64")}:{});
+  assert.equal(result.state,"installed");
+  assert.equal(fs.readFileSync(path.join(f.home,".gemini/config/craft-flow-backups",result.backup,"craft-flow/plugin.json"),"utf8"),f.original);
+  assert.equal(fs.readFileSync(key,"utf8"),"saved");
+  assert.equal(fs.readFileSync(path.join(f.root,"mcp_config.json"),"utf8"),JSON.stringify(local));
+  assert.equal(JSON.parse(fs.readFileSync(f.manifest,"utf8")).version,"0.10.0");
+  assert.deepEqual(await f.update({action:"auto"}),result);
+});
+
+test("Mac stable upgrades verify the two-file checksum manifest and refuse a preview payload",{skip:!zipAvailable},async t=>{
+  const zip=archive(t,false,{"plugin.json":JSON.stringify({name:"craft-flow",displayName:"Craft Flow",version:"0.10.0"})});
+  const f=setup(t,{stable:true,zip});
+  const sums=f.row.assets.find(a=>a.name==="SHA256.txt");
+  const contents=Buffer.concat([f.data.get(sums.browser_download_url),Buffer.from(hash("demo")+"  Craft-Flow-Mac.html\n")]);
+  Object.assign(sums,{size:contents.length,digest:"sha256:"+hash(contents)});
+  f.data.set(sums.browser_download_url,contents);
+  const offer=await f.update({action:"check"});
+  assert.equal(offer.channel,"stable");
+  assert.equal(offer.tag,"v0.10.0");
+  assert.equal((await f.update({action:"install",id:offer.id})).state,"installed");
+  assert.ok(f.calls.includes(sums.browser_download_url));
+  assert.equal(JSON.parse(fs.readFileSync(f.manifest)).displayName,"Craft Flow");
+  assert.equal((await setup(t,{stable:true,zip:archive(t)}).install()).reason,"invalid");
+  assert.equal((await setup(t,{zip}).install()).reason,"invalid");
+});
+
+function webFixture({row,data},change=s=>s){
+  const base="https://github.com/ZSeven-W/craft-flow/releases",tag=row.tag_name;
+  const calls=[];
+  const get=async url=>{
+    calls.push(url);
+    if(url===api)throw Object.assign(new Error(),{updateReason:"limit"});
+    if(url===base)return Buffer.from('<section id="release-'+tag+'" data-release-anchor="release-'+tag+'">'+
+      '<a href="/ZSeven-W/craft-flow/releases/tag/'+tag+'"><span>'+(row.prerelease?"Pre-release":"Latest")+'</span></a>'+
+      '<include-fragment src="'+base+'/expanded_assets/'+tag+'"></include-fragment></section>');
+    if(url===base+"/expanded_assets/"+tag)return Buffer.from(change(row.assets.map(a=>
+      '<li class="asset"><a href="'+new URL(a.browser_download_url).pathname+'"></a>'+
+      '<span>'+a.digest+'</span><clipboard-copy aria-label="Copy to clipboard digest for '+a.name+
+      '" value="'+a.digest+'"></clipboard-copy></li>').join("")));
+    if(!data.has(url))throw new Error("unexpected request");
+    return data.get(url);
+  };
+  return {get,calls};
+}
+
+for(const win of [true,false])test("quota fallback pins both public digests on "+(win?"Windows":"Mac"),{skip:!zipAvailable},async t=>{
+  const zip=archive(t,win),source=release(win?"win":"preview","0.10.0",zip);
+  const {get,calls}=webFixture(source);
+  const f=setup(t,{win,override:{get}});
+  const a=await f.update({action:"auto"}),b=await f.update({action:"check"});
+  assert.ok(a.web && b.web && b.id && a.id!==b.id);
+  assert.equal(calls.filter(u=>u===api).length,1);
+  assert.equal(calls.length,5);
+  assert.equal((await f.update({action:"install",id:a.id})).reason,"expired");
+  assert.equal((await f.update({action:"install",id:b.id})).state,"installed");
+  for(const change of [s=>s+s,s=>s.replace("sha256:","sha256:0"),s=>s.split("</li>")[0],s=>s.replace("SHA256.txt","other")]){
+    const bad=setup(t,{win,override:webFixture(source,change)});
+    assert.equal((await bad.update({action:"check"})).state,"error");
+    assert.equal(fs.readFileSync(bad.manifest,"utf8"),bad.original);
+  }
+  source.data.set(source.row.assets[0].browser_download_url,Buffer.from("other"));
+  assert.equal((await setup(t,{win,override:{get}}).install()).reason,"checksum");
+});
+
+test("Mac preview requires an explicit stable offer, allows equal versions, and never downgrades",{skip:!zipAvailable},async t=>{
+  for(const version of ["0.9.8","0.9.9","0.10.0"]){
+    const zip=archive(t,false,{"plugin.json":JSON.stringify({name:"craft-flow",displayName:"Craft Flow",version})});
+    const {row,data}=release("stable",version,zip);
+    const f=setup(t,{override:{get:async url=>url===api?Buffer.from(JSON.stringify([row,release().row])):data.get(url)}});
+    const offer=await f.update({action:"stable"});
+    assert.equal(offer.switching,true);
+    assert.equal(offer.channel,"preview");
+    assert.equal(fs.readFileSync(f.manifest,"utf8"),f.original);
+    if(version==="0.9.8"){assert.equal(offer.state,"current");assert.ok(!offer.id);continue;}
+    const normal=await f.update({action:"auto"});
+    assert.equal(normal.switching,false);
+    assert.equal((await f.update({action:"install",id:offer.id})).reason,"expired");
+    const again=await f.update({action:"stable"});
+    assert.equal((await f.update({action:"install",id:again.id})).state,"installed");
+    assert.equal(JSON.parse(fs.readFileSync(f.manifest)).displayName,"Craft Flow");
+  }
+  for(const options of [{win:true},{stable:true}]){
+    const f=setup(t,options);
+    assert.equal((await f.update({action:"stable"})).reason,"unsupported");
+    assert.deepEqual(f.calls,[]);
+  }
+});
+
+test("unknown sizes stay bounded and ordinary network errors never trigger web discovery",async t=>{
+  const zip=Buffer.from("small zip");
+  assert.equal(await releaseBytes("https://github.com/test.zip",null,undefined,async (url,options)=>{
+    assert.equal(options.maxBytes,24*1024*1024);
+    assert.equal(options.headers.Range,undefined);
+    return {status:200,buffer:zip};
+  }),zip);
+  let count=0;
+  const {update}=setup(t,{override:{get:async()=>{count++;throw new Error();}}});
+  assert.equal((await update({action:"auto"})).reason,"network");
+  assert.equal(count,1);
+});

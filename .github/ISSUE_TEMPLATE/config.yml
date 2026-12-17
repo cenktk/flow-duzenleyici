@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Windows setup and diagnostics / Windows 安装与自检
+    url: https://github.com/ZSeven-W/craft-flow/blob/main/docs/WINDOWS_QUICKSTART.md
+    about: Check the Windows preview and Chrome connection / 检查 Windows 预览版与 Chrome 连接
+  - name: Google Flow quick start / Google Flow 快速上手
+    url: https://github.com/ZSeven-W/craft-flow/blob/main/docs/FLOW_QUICKSTART.md
+    about: Connect a project and import results / 连接项目并取回作品

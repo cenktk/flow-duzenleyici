@@ -1,0 +1,78 @@
+name: Bug Report / 故障反馈
+description: Report an installation, connection, generation or editing problem / 安装、连接、生成或编辑异常
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. This report is public. Remove emails, project links, personal paths, API keys, cookies and tokens, including in screenshots. **No need to spend credits or retry a generation.**
+
+        中英文都可以。这里的内容公开可见，请遮住正文和截图中的邮箱、项目链接、个人路径、密钥、Cookie 和令牌。**无需重新生成或花积分复现。**
+  - type: input
+    id: version
+    attributes:
+      label: Craft Flow version / 插件版本
+      description: The downloaded file name or Git commit also works. / 也可填安装包文件名或源码提交号。
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 系统
+      options:
+        - macOS
+        - Windows
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Antigravity and Chrome versions / 系统、Antigravity 和 Chrome 版本
+      description: Include Chrome for browser issues. Skip unknown versions. / 涉及浏览器时请写 Chrome 版本，不清楚的可略过。
+      placeholder: Windows 11, Antigravity 2.41.1, Chrome 159
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it fail? / 卡在哪一步？
+      options:
+        - Installation or update / 安装或更新
+        - Sign-in, account switching or project connection / 登录、切换账号或连接项目
+        - Flow credits, quote or generation / 会员积分、查价或生成
+        - Queue, recovery or import / 排队、恢复或回传
+        - Flow Music or Lyria / 音乐
+        - Gemini API or Vertex AI
+        - Timeline, editing or export / 时间线、编辑或导出
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 操作步骤
+      description: Which panel and buttons did you use? For generation, mention image, video or music. / 在哪个面板点了什么？涉及生成时请注明图片、视频或音乐。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Actual and expected results / 实际与预期结果
+      description: Include the exact error message if available. / 有报错时请附上脱敏后的原文。
+    validations:
+      required: true
+  - type: dropdown
+    id: credits
+    attributes:
+      label: Were credits or fees charged? / 有没有扣点或扣费？
+      options:
+        - No / 没有
+        - Yes / 已扣
+        - Unsure / 不确定
+        - Not applicable / 不涉及
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics or screenshots / 脱敏后的诊断信息或截图
+      description: In 0.4.8 and later use Settings → Copy diagnostics. Review before sharing. Hide accounts, paths and keys. / 0.4.8 及以上版本可在设置里点「复制诊断信息」，检查后再分享。截图请遮住账号、路径和密钥。
